@@ -4,15 +4,15 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * ユーザー検索サービス
- * このクラスには演習用の脆弱性が含まれています。
+ * ユーザー検索サービス（修正済み）
+ * solution ブランチ：SQLインジェクション脆弱性を PreparedStatement で修正
  */
 public class UserService {
 
@@ -25,50 +25,38 @@ public class UserService {
 
     /**
      * 名前でユーザーを検索する
-     *
-     * ─────────────────────────────────────────────────────────────────
-     * 【演習用】意図的な脆弱コード：SQLインジェクション（CWE-89）
-     * 文字列連結で SQL を組み立てているため、悪意のある入力により
-     * SQL が改ざんされ、全ユーザー情報の漏洩や DB 破壊が起きる可能性がある。
-     * Semgrep（SAST）がこの箇所を検出する。
-     * solution ブランチでは PreparedStatement を使って修正済み。
-     * ─────────────────────────────────────────────────────────────────
+     * fix(security): SQLインジェクション(CWE-89)を PreparedStatement で修正
      */
     public List<String> findUsersByName(String name) throws SQLException {
         List<String> results = new ArrayList<>();
 
-        // 【演習用】SQLインジェクション脆弱箇所 ↓ PreparedStatement に変えること
-        String sql = "SELECT name, email FROM users WHERE name = '" + name + "'";
-        logger.debug("実行SQL: {}", sql);
-
-        Statement stmt = conn.createStatement();
-        ResultSet rs = stmt.executeQuery(sql);
+        // PreparedStatement を使用してSQLインジェクションを防ぐ
+        String sql = "SELECT name, email FROM users WHERE name = ?";
+        PreparedStatement pstmt = conn.prepareStatement(sql);
+        pstmt.setString(1, name);
+        ResultSet rs = pstmt.executeQuery();
         while (rs.next()) {
             results.add(rs.getString("name") + " <" + rs.getString("email") + ">");
         }
         rs.close();
-        stmt.close();
+        pstmt.close();
 
         return results;
     }
 
     /**
      * IDでユーザーを検索する
-     *
-     * ─────────────────────────────────────────────────────────────────
-     * 【演習用】意図的な脆弱コード：SQLインジェクション（CWE-89）
-     * 数値型に見えても文字列として連結するのは危険。
-     * solution ブランチでは PreparedStatement を使って修正済み。
-     * ─────────────────────────────────────────────────────────────────
+     * fix(security): SQLインジェクション(CWE-89)を PreparedStatement で修正
      */
     public String findUserById(String id) throws SQLException {
-        // 【演習用】SQLインジェクション脆弱箇所 ↓
-        String sql = "SELECT name FROM users WHERE id = " + id;
-        Statement stmt = conn.createStatement();
-        ResultSet rs = stmt.executeQuery(sql);
+        // PreparedStatement で数値パラメータも安全に扱う
+        String sql = "SELECT name FROM users WHERE id = ?";
+        PreparedStatement pstmt = conn.prepareStatement(sql);
+        pstmt.setInt(1, Integer.parseInt(id));
+        ResultSet rs = pstmt.executeQuery();
         String name = rs.next() ? rs.getString("name") : null;
         rs.close();
-        stmt.close();
+        pstmt.close();
         return name;
     }
 }
