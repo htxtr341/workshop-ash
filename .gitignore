@@ -1,0 +1,28 @@
+# Java / Maven
+target/
+*.class
+*.jar
+*.war
+*.ear
+*.logs
+
+# IDE
+.idea/
+*.iml
+.eclipse/
+.classpath
+.project
+
+# ASH スキャン出力
+ash-output/
+*.sarif
+
+# 環境変数・シークレット
+.env
+.env.local
+*.pem
+*.key
+
+# OS
+.DS_Store
+Thumbs.db

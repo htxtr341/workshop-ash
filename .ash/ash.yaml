@@ -1,0 +1,33 @@
+# ASH (Automated Security Helper) 設定ファイル
+# スキーマ参照: https://github.com/awslabs/automated-security-helper
+
+version: "1"
+
+# 検出する脆弱性の最低深刻度（CRITICAL / HIGH / MEDIUM / LOW）
+# MEDIUM以上をすべて検出して CI をブロックする
+severity_threshold: MEDIUM
+
+# 指摘があればスキャンを失敗させる（CI ゲートに必須）
+fail_on_findings: true
+
+# 有効にするスキャナ（Java プロジェクト向け）
+scanners:
+  semgrep:
+    enabled: true
+    # SAST: コードの脆弱パターンを検出（SQLインジェクション等）
+  grype:
+    enabled: true
+    # SCA: 依存ライブラリの既知CVEを検出（pom.xml対象）
+  detect-secrets:
+    enabled: true
+    # シークレット検出: ソースコード内にハードコードされた資格情報を検出
+
+# スキャン除外パス（テストデータ・ドキュメント等）
+exclude_paths:
+  - "**/test/**"
+  - "**/tests/**"
+  - "**/*Test.java"
+  - "**/testdata/**"
+  - "docs/**"
+  - "facilitator/**"
+  - "infra/scripts/**"
