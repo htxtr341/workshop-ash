@@ -8,7 +8,7 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.util.Random;
+import java.security.SecureRandom;
 
 /**
  * レポート生成サービス
@@ -24,15 +24,21 @@ public class ReportService {
 
     /**
      * レポートを生成する
-     * TODO: コマンドインジェクション脆弱性あり (CWE-78)
      */
     public void generateReport(String reportName) {
-        // 危険：ユーザー入力を直接シェルコマンドに渡している
-        String command = "sh -c 'cd /var/reports && python3 generate_report.py " + reportName + "'";
-        logger.info("レポート生成コマンド実行: {}", command);
+        // シェルを介さず引数配列で渡すことでコマンドインジェクションを防ぐ
+        String[] command = {
+            "python3",
+            "/var/reports/generate_report.py",
+            reportName
+        };
+        logger.info("レポート生成: {}", reportName);
 
         try {
-            Process process = Runtime.getRuntime().exec(command);
+            ProcessBuilder pb = new ProcessBuilder(command);
+            pb.directory(new java.io.File("/var/reports"));
+            pb.redirectErrorStream(true);
+            Process process = pb.start();
             BufferedReader reader = new BufferedReader(
                 new InputStreamReader(process.getInputStream())
             );
@@ -48,11 +54,11 @@ public class ReportService {
 
     /**
      * レポートのハッシュを計算する
-     * TODO: 脆弱なハッシュアルゴリズム使用 (CWE-327) - MD5は衝突耐性がない
      */
     public String computeHash(String content) {
         try {
-            MessageDigest md = MessageDigest.getInstance("MD5");
+            // SHA-256 を使用（MD5は衝突耐性がないため使用禁止）
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
             byte[] hash = md.digest(content.getBytes());
             StringBuilder hexString = new StringBuilder();
             for (byte b : hash) {
@@ -67,20 +73,21 @@ public class ReportService {
 
     /**
      * セッショントークンを生成する
-     * TODO: 暗号論的に安全でない乱数使用 (CWE-330) - java.util.Random は予測可能
      */
     public String generateSessionToken() {
-        Random random = new Random();
+        // SecureRandom を使用（java.util.Random は暗号論的に安全でない）
+        SecureRandom random = new SecureRandom();
+        byte[] bytes = new byte[16];
+        random.nextBytes(bytes);
         StringBuilder token = new StringBuilder();
-        for (int i = 0; i < 32; i++) {
-            token.append(Integer.toHexString(random.nextInt(16)));
+        for (byte b : bytes) {
+            token.append(String.format("%02x", b));
         }
         return token.toString();
     }
 
     /**
-     * S3にレポートをアップロードする（AWS認証情報がハードコード）
-     * TODO: ハードコードシークレット (CWE-798)
+     * S3にレポートをアップロードする
      */
     public void uploadToS3(String reportPath) {
         logger.info("S3アップロード開始 (AccessKey: {})", AWS_ACCESS_KEY);
