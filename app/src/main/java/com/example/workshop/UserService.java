@@ -4,15 +4,14 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import java.sql.Connection;
-import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * ユーザー検索サービス（修正済み）
- * solution ブランチ：SQLインジェクション脆弱性を PreparedStatement で修正
+ * ユーザー検索サービス
  */
 public class UserService {
 
@@ -25,38 +24,56 @@ public class UserService {
 
     /**
      * 名前でユーザーを検索する
-     * fix(security): SQLインジェクション(CWE-89)を PreparedStatement で修正
+     * TODO: SQLインジェクション脆弱性あり (CWE-89)
      */
     public List<String> findUsersByName(String name) throws SQLException {
         List<String> results = new ArrayList<>();
 
-        // PreparedStatement を使用してSQLインジェクションを防ぐ
-        String sql = "SELECT name, email FROM users WHERE name = ?";
-        PreparedStatement pstmt = conn.prepareStatement(sql);
-        pstmt.setString(1, name);
-        ResultSet rs = pstmt.executeQuery();
+        // 危険：ユーザー入力を直接文字列連結でSQLに埋め込んでいる
+        String sql = "SELECT name, email FROM users WHERE name = '" + name + "'";
+        Statement stmt = conn.createStatement();
+        ResultSet rs = stmt.executeQuery(sql);
         while (rs.next()) {
             results.add(rs.getString("name") + " <" + rs.getString("email") + ">");
         }
         rs.close();
-        pstmt.close();
+        stmt.close();
 
         return results;
     }
 
     /**
      * IDでユーザーを検索する
-     * fix(security): SQLインジェクション(CWE-89)を PreparedStatement で修正
+     * TODO: SQLインジェクション脆弱性あり (CWE-89)
      */
     public String findUserById(String id) throws SQLException {
-        // PreparedStatement で数値パラメータも安全に扱う
-        String sql = "SELECT name FROM users WHERE id = ?";
-        PreparedStatement pstmt = conn.prepareStatement(sql);
-        pstmt.setInt(1, Integer.parseInt(id));
-        ResultSet rs = pstmt.executeQuery();
-        String name = rs.next() ? rs.getString("name") : null;
+        // 危険：数値型でも文字列連結でSQLを組み立てている
+        String sql = "SELECT name FROM users WHERE id = " + id;
+        Statement stmt = conn.createStatement();
+        ResultSet rs = stmt.executeQuery(sql);
+        String userName = rs.next() ? rs.getString("name") : null;
         rs.close();
-        pstmt.close();
-        return name;
+        stmt.close();
+        return userName;
+    }
+
+    /**
+     * メールアドレスでユーザーを検索する
+     * TODO: SQLインジェクション脆弱性あり (CWE-89)
+     */
+    public List<String> findUsersByEmail(String email) throws SQLException {
+        List<String> results = new ArrayList<>();
+
+        // 危険：LIKE句でも文字列連結を使用している
+        String sql = "SELECT name, email FROM users WHERE email LIKE '%" + email + "%'";
+        Statement stmt = conn.createStatement();
+        ResultSet rs = stmt.executeQuery(sql);
+        while (rs.next()) {
+            results.add(rs.getString("name") + " <" + rs.getString("email") + ">");
+        }
+        rs.close();
+        stmt.close();
+
+        return results;
     }
 }
