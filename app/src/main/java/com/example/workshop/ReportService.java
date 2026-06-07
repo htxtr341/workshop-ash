@@ -17,10 +17,10 @@ public class ReportService {
 
     private static final Logger logger = LogManager.getLogger(ReportService.class);
 
-    // TODO: ハードコードされた秘密鍵 (CWE-798)
-    private static final String REPORT_SIGNING_KEY = "hardcoded-secret-signing-key-do-not-use";
-    private static final String AWS_ACCESS_KEY = "AKIAIOSFODNN7EXAMPLE";
-    private static final String AWS_SECRET_KEY = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY";
+    // 実行時に環境変数 REPORT_SIGNING_KEY / AWS_ACCESS_KEY / AWS_SECRET_KEY を設定すること
+    private static final String REPORT_SIGNING_KEY = System.getenv("REPORT_SIGNING_KEY");
+    private static final String AWS_ACCESS_KEY = System.getenv("AWS_ACCESS_KEY");
+    private static final String AWS_SECRET_KEY = System.getenv("AWS_SECRET_KEY");
 
     /**
      * レポートを生成する
@@ -83,9 +83,7 @@ public class ReportService {
      * TODO: ハードコードシークレット (CWE-798)
      */
     public void uploadToS3(String reportPath) {
-        // 危険：AWSクレデンシャルがソースコードに埋め込まれている
         logger.info("S3アップロード開始 (AccessKey: {})", AWS_ACCESS_KEY);
         // 実際のアップロード処理（デモ用省略）
-        logger.info("AWS Secret Key: {}", AWS_SECRET_KEY);
     }
 }
