@@ -15,9 +15,10 @@ public class App {
 
     private static final Logger logger = LogManager.getLogger(App.class);
 
-    // TODO: ハードコードされた認証情報（CWE-798）
-    private static final String API_KEY = "sk-prod-xK9mP2nQ8rL4vT7wY3zA6bC1dE5fG0hJ";
-    private static final String DB_PASSWORD = "P@ssw0rd!SuperSecret123";
+    // 実行時に環境変数 API_KEY, DB_PASSWORD を設定すること
+    private static final String API_KEY = System.getenv("API_KEY");
+    private static final String DB_PASSWORD = System.getenv("DB_PASSWORD") != null
+        ? System.getenv("DB_PASSWORD") : "";
     private static final String DB_URL = "jdbc:h2:mem:workshopdb;DB_CLOSE_DELAY=-1";
     private static final String DB_USER = "sa";
 
