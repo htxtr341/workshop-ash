@@ -3,11 +3,9 @@ package com.example.workshop;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
-import java.io.BufferedReader;
-import java.io.File;
-import java.io.FileReader;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 
 /**
@@ -16,55 +14,40 @@ import java.nio.file.Paths;
 public class FileService {
 
     private static final Logger logger = LogManager.getLogger(FileService.class);
-    private static final String BASE_DIR = "/var/app/reports/";
+    private static final Path BASE_DIR = Paths.get("/var/app/reports/").toAbsolutePath().normalize();
 
     /**
      * ユーザーが指定したファイルを読み込む
-     * TODO: パストラバーサル脆弱性あり (CWE-22)
      */
-    public String readUserFile(String fileName) {
-        // 危険：ユーザー入力のファイル名をそのまま連結している（../../../etc/passwd 等が可能）
-        String filePath = BASE_DIR + fileName;
-        logger.info("ファイル読み込み: {}", filePath);
-
-        try {
-            StringBuilder content = new StringBuilder();
-            BufferedReader reader = new BufferedReader(new FileReader(filePath));
-            String line;
-            while ((line = reader.readLine()) != null) {
-                content.append(line).append("\n");
-            }
-            reader.close();
-            return content.toString();
-        } catch (IOException e) {
-            logger.error("ファイル読み込みエラー: {}", e.getMessage());
-            return "";
+    public String readUserFile(String fileName) throws IOException {
+        Path resolved = BASE_DIR.resolve(fileName).normalize();
+        if (!resolved.startsWith(BASE_DIR)) {
+            throw new SecurityException("不正なファイルパスです: " + fileName);
         }
+        logger.info("ファイル読み込み: {}", resolved);
+        return new String(Files.readAllBytes(resolved));
     }
 
     /**
      * ユーザーデータをファイルに書き込む
-     * TODO: パストラバーサル脆弱性あり (CWE-22)
      */
-    public void writeUserFile(String fileName, String content) {
-        // 危険：ファイル名のバリデーションなし
-        String filePath = BASE_DIR + fileName;
-        logger.info("ファイル書き込み: {}", filePath);
-
-        try {
-            Files.write(Paths.get(filePath), content.getBytes());
-        } catch (IOException e) {
-            logger.error("ファイル書き込みエラー: {}", e.getMessage());
+    public void writeUserFile(String fileName, String content) throws IOException {
+        Path resolved = BASE_DIR.resolve(fileName).normalize();
+        if (!resolved.startsWith(BASE_DIR)) {
+            throw new SecurityException("不正なファイルパスです: " + fileName);
         }
+        logger.info("ファイル書き込み: {}", resolved);
+        Files.write(resolved, content.getBytes());
     }
 
     /**
      * ディレクトリのファイル一覧を取得する
-     * TODO: パストラバーサル脆弱性あり (CWE-22)
      */
-    public String[] listFiles(String directory) {
-        // 危険：ディレクトリ名のサニタイズなし
-        File dir = new File(BASE_DIR + directory);
-        return dir.list();
+    public String[] listFiles(String directory) throws IOException {
+        Path resolved = BASE_DIR.resolve(directory).normalize();
+        if (!resolved.startsWith(BASE_DIR)) {
+            throw new SecurityException("不正なディレクトリパスです: " + directory);
+        }
+        return resolved.toFile().list();
     }
 }
