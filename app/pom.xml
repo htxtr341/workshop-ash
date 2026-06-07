@@ -19,18 +19,18 @@
   </properties>
 
   <dependencies>
-    <!-- TODO: CVE-2021-44228 (Log4Shell) の影響を受ける古いバージョン -->
+    <!-- CVE-2021-44228 (Log4Shell) 修正: 2.17.2 以上を使用 -->
     <dependency>
       <groupId>org.apache.logging.log4j</groupId>
       <artifactId>log4j-core</artifactId>
-      <version>2.14.1</version>
+      <version>2.17.2</version>
     </dependency>
 
-    <!-- TODO: CVE-2015-6420 の影響を受ける古いバージョン（安全でないデシリアライズ） -->
+    <!-- CVE-2015-6420 修正: 3.2.2 は安全でないデシリアライズを修正済み -->
     <dependency>
       <groupId>commons-collections</groupId>
       <artifactId>commons-collections</artifactId>
-      <version>3.2.1</version>
+      <version>3.2.2</version>
     </dependency>
 
     <!-- H2 インメモリDBドライバ（ローカル実行用） -->
