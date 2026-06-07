@@ -1,0 +1,267 @@
+name: ASH Security Scan
+
+on:
+  push:
+    branches:
+      - main
+      - "feature/**"
+      - "fix/**"
+      - "claude/**"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write   # GitHub Security タブへのSARIF アップロードに必要
+  pull-requests: write     # PRへのコメント投稿に必要
+
+jobs:
+  ash-scan:
+    name: ASH Security Scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Create output directory
+        run: mkdir -p ash-output
+
+      # -------------------------------------------------------------
+      # ASH スキャン実行
+      # public.ecr.aws/q9a9p8s6/automated-security-helper は
+      # AWS Labs が公開している公式イメージ
+      # -------------------------------------------------------------
+      - name: Run ASH Security Scan
+        run: |
+          docker run --rm \
+            -v "${{ github.workspace }}:/src" \
+            public.ecr.aws/q9a9p8s6/automated-security-helper:v3 \
+            --source-dir /src \
+            --output-dir /src/ash-output \
+            --format sarif
+        continue-on-error: true  # スキャン失敗でも後続ステップを実行してレポートを保存
+
+      # -------------------------------------------------------------
+      # SARIF を GitHub Security タブにアップロード
+      # → リポジトリの「Security → Code scanning alerts」で確認できる
+      # -------------------------------------------------------------
+      - name: Upload SARIF to GitHub Security
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: ash-output/aggregated_results.sarif
+          category: ash-security-scan
+        continue-on-error: true  # SARIFが空でも後続処理を継続
+
+      # -------------------------------------------------------------
+      # スキャン結果サマリーを GitHub Actions のサマリーページに表示
+      # -------------------------------------------------------------
+      - name: Generate scan summary
+        if: always()
+        run: |
+          SARIF_FILE="ash-output/aggregated_results.sarif"
+
+          echo "## ASH Security Scan Results" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          if [ ! -f "$SARIF_FILE" ]; then
+            echo "⚠️ SARIF ファイルが生成されませんでした" >> $GITHUB_STEP_SUMMARY
+            exit 0
+          fi
+
+          python3 << 'PYEOF'
+          import json, os, sys
+
+          sarif_path = "ash-output/aggregated_results.sarif"
+          summary_file = os.environ.get("GITHUB_STEP_SUMMARY", "/dev/stdout")
+
+          with open(sarif_path) as f:
+              data = json.load(f)
+
+          findings = []
+          for run in data.get("runs", []):
+              tool = run.get("tool", {}).get("driver", {}).get("name", "unknown")
+              rules = {r["id"]: r for r in run.get("tool", {}).get("driver", {}).get("rules", [])}
+              for result in run.get("results", []):
+                  rule_id = result.get("ruleId", "N/A")
+                  msg = result.get("message", {}).get("text", "")[:120]
+                  severity = "UNKNOWN"
+                  rule = rules.get(rule_id, {})
+                  severity = rule.get("defaultConfiguration", {}).get("level", "warning").upper()
+                  for loc in result.get("locations", []):
+                      uri = loc.get("physicalLocation", {}).get("artifactLocation", {}).get("uri", "")
+                      line = loc.get("physicalLocation", {}).get("region", {}).get("startLine", "?")
+                      findings.append((tool, rule_id, severity, uri, line, msg))
+
+          severity_icon = {
+              "ERROR": "🔴",
+              "WARNING": "🟡",
+              "NOTE": "🔵",
+              "UNKNOWN": "⚪",
+          }
+
+          with open(summary_file, "a") as f:
+              if not findings:
+                  f.write("✅ **脆弱性は検出されませんでした**\n")
+              else:
+                  f.write(f"❌ **{len(findings)} 件の脆弱性が検出されました**\n\n")
+                  f.write("| 重大度 | ツール | ルール | ファイル | 行 | 説明 |\n")
+                  f.write("|--------|--------|--------|----------|-----|------|\n")
+                  for tool, rule_id, severity, uri, line, msg in findings:
+                      icon = severity_icon.get(severity, "⚪")
+                      short_msg = msg[:60] + "..." if len(msg) > 60 else msg
+                      f.write(f"| {icon} {severity} | {tool} | `{rule_id}` | `{uri}` | {line} | {short_msg} |\n")
+          PYEOF
+
+      # -------------------------------------------------------------
+      # PR へのコメント投稿（脆弱性検出時のみ）
+      # -------------------------------------------------------------
+      - name: Comment on PR with scan results
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const sarifPath = 'ash-output/aggregated_results.sarif';
+
+            if (!fs.existsSync(sarifPath)) {
+              console.log('SARIF file not found, skipping PR comment');
+              return;
+            }
+
+            const sarif = JSON.parse(fs.readFileSync(sarifPath, 'utf8'));
+            const findings = [];
+
+            for (const run of sarif.runs || []) {
+              const tool = run?.tool?.driver?.name || 'unknown';
+              const rules = Object.fromEntries(
+                (run?.tool?.driver?.rules || []).map(r => [r.id, r])
+              );
+              for (const result of run.results || []) {
+                const ruleId = result.ruleId || 'N/A';
+                const msg = (result?.message?.text || '').substring(0, 100);
+                const rule = rules[ruleId] || {};
+                const severity = (rule?.defaultConfiguration?.level || 'warning').toUpperCase();
+                for (const loc of result.locations || []) {
+                  const uri = loc?.physicalLocation?.artifactLocation?.uri || '';
+                  const line = loc?.physicalLocation?.region?.startLine || '?';
+                  findings.push({ tool, ruleId, severity, uri, line, msg });
+                }
+              }
+            }
+
+            const iconMap = { ERROR: '🔴', WARNING: '🟡', NOTE: '🔵' };
+
+            let body;
+            if (findings.length === 0) {
+              body = '## ✅ ASH Security Scan: 脆弱性なし\n\nスキャンをパスしました。';
+            } else {
+              const rows = findings.map(f => {
+                const icon = iconMap[f.severity] || '⚪';
+                const shortMsg = f.msg.length > 60 ? f.msg.substring(0, 60) + '...' : f.msg;
+                return `| ${icon} ${f.severity} | ${f.tool} | \`${f.ruleId}\` | \`${f.uri}:${f.line}\` | ${shortMsg} |`;
+              }).join('\n');
+
+              body = `## ❌ ASH Security Scan: ${findings.length} 件の脆弱性を検出
+
+このPRをマージする前に、以下の脆弱性を修正してください。
+
+| 重大度 | ツール | ルール | 場所 | 説明 |
+|--------|--------|--------|------|------|
+${rows}
+
+詳細は [Security タブ](https://github.com/${{ github.repository }}/security/code-scanning) を確認してください。`;
+            }
+
+            // 既存のボットコメントを更新（重複投稿を防ぐ）
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+            });
+            const existing = comments.find(c =>
+              c.user.type === 'Bot' && c.body.includes('ASH Security Scan')
+            );
+
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body,
+              });
+            }
+
+      # -------------------------------------------------------------
+      # 成果物の保存（SARIFとログを7日間保持）
+      # -------------------------------------------------------------
+      - name: Upload scan artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ash-scan-results-${{ github.run_number }}
+          path: ash-output/
+          retention-days: 7
+
+      # -------------------------------------------------------------
+      # 最終的な合否判定
+      # MEDIUM以上の脆弱性が1件でもあればジョブを失敗させる（CIゲート）
+      # -------------------------------------------------------------
+      - name: Enforce security gate
+        run: |
+          SARIF_FILE="ash-output/aggregated_results.sarif"
+
+          if [ ! -f "$SARIF_FILE" ]; then
+            echo "SARIF ファイルが見つかりません。スキャンに失敗した可能性があります。"
+            exit 1
+          fi
+
+          python3 << 'PYEOF'
+          import json, sys
+
+          with open("ash-output/aggregated_results.sarif") as f:
+              data = json.load(f)
+
+          # ERROR = CRITICAL/HIGH/MEDIUM 相当、WARNING = LOW 相当
+          blocking_levels = {"error"}  # WARNING (LOW) は通過させる
+
+          total = 0
+          blocking = 0
+          for run in data.get("runs", []):
+              rules = {r["id"]: r for r in run.get("tool", {}).get("driver", {}).get("rules", [])}
+              for result in run.get("results", []):
+                  total += 1
+                  rule_id = result.get("ruleId", "")
+                  rule = rules.get(rule_id, {})
+                  level = rule.get("defaultConfiguration", {}).get("level", "warning").lower()
+                  if level in blocking_levels:
+                      blocking += 1
+                      uri = ""
+                      line = "?"
+                      for loc in result.get("locations", []):
+                          uri = loc.get("physicalLocation", {}).get("artifactLocation", {}).get("uri", "")
+                          line = loc.get("physicalLocation", {}).get("region", {}).get("startLine", "?")
+                      print(f"[BLOCKING] {rule_id} @ {uri}:{line}")
+
+          print(f"\n合計: {total} 件 / ブロック対象: {blocking} 件")
+
+          if blocking > 0:
+              print("\n❌ セキュリティゲート: 失敗")
+              print("   MEDIUM以上の脆弱性が検出されました。修正してから再度プッシュしてください。")
+              sys.exit(1)
+          elif total > 0:
+              print("\n⚠️  セキュリティゲート: 通過（LOW の脆弱性あり）")
+          else:
+              print("\n✅ セキュリティゲート: 通過")
+          PYEOF
